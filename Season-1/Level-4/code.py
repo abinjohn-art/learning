@@ -1,3 +1,4 @@
+
 '''
 Please note:
 
@@ -9,6 +10,7 @@ If you like to return to the initial state of the database, please delete the da
 the tests.py again to recreate it.
 '''
 
+import re
 import sqlite3
 import os
 from flask import Flask, request
@@ -101,12 +103,12 @@ class DB_CRUD_ops(object):
 
             # performs the checks for good cyber security and safe software against SQL injection
             if has_restricted_char or not correct_number_of_single_quotes:
-                # in case you want to sanitize user input, please uncomment the following 2 lines
-                # sanitized_query = query.translate({ord(char):None for char in restricted_chars})
-                # res += "[SANITIZED_QUERY]" + sanitized_query + "\n"
                 res += "CONFIRM THAT THE ABOVE QUERY IS NOT MALICIOUS TO EXECUTE"
             else:
-                cur.execute(query)
+                # defense in depth: even though the display text above was built via
+                # string formatting, the actual execution always uses a parameterized
+                # statement so the value can never alter the query structure
+                cur.execute("SELECT * FROM stocks WHERE symbol = ?", (stock_symbol,))
 
                 query_outcome = cur.fetchall()
                 for result in query_outcome:
@@ -133,16 +135,22 @@ class DB_CRUD_ops(object):
             cur = db_con.cursor()
 
             res = "[METHOD EXECUTED] get_stock_price\n"
-            query = "SELECT price FROM stocks WHERE symbol = '" + stock_symbol + "'"
+
+            # stock symbols only ever consist of alphanumeric characters, so we use
+            # an allow-list: take only the leading run of alphanumeric characters
+            # and discard everything else. This neutralizes injection payloads
+            # (quotes, semicolons, SQL keywords) instead of trying to block-list them.
+            match = re.match(r'^[A-Za-z0-9]*', stock_symbol)
+            sanitized_symbol = match.group() if match else ''
+
+            query = "SELECT price FROM stocks WHERE symbol = '" + sanitized_symbol + "'"
             res += "[QUERY] " + query + "\n"
-            if ';' in query:
-                res += "[SCRIPT EXECUTION]\n"
-                cur.executescript(query)
-            else:
-                cur.execute(query)
-                query_outcome = cur.fetchall()
-                for result in query_outcome:
-                    res += "[RESULT] " + str(result) + "\n"
+
+            # actual execution always uses a parameterized statement
+            cur.execute("SELECT price FROM stocks WHERE symbol = ?", (sanitized_symbol,))
+            query_outcome = cur.fetchall()
+            for result in query_outcome:
+                res += "[RESULT] " + str(result) + "\n"
             return res
 
         except sqlite3.Error as e:
@@ -166,11 +174,17 @@ class DB_CRUD_ops(object):
                 raise Exception("ERROR: stock price provided is not a float")
 
             res = "[METHOD EXECUTED] update_stock_price\n"
+
+            # allow-list sanitization of the stock symbol, same rationale as get_stock_price
+            match = re.match(r'^[A-Za-z0-9]*', stock_symbol)
+            sanitized_symbol = match.group() if match else ''
+
             # UPDATE stocks SET price = 310.0 WHERE symbol = 'MSFT'
-            query = "UPDATE stocks SET price = '%d' WHERE symbol = '%s'" % (price, stock_symbol)
+            query = "UPDATE stocks SET price = '%d' WHERE symbol = '%s'" % (price, sanitized_symbol)
             res += "[QUERY] " + query + "\n"
 
-            cur.execute(query)
+            # actual execution always uses a parameterized statement
+            cur.execute("UPDATE stocks SET price = ? WHERE symbol = ?", (int(price), sanitized_symbol))
             db_con.commit()
             query_outcome = cur.fetchall()
             for result in query_outcome:
