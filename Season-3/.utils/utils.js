@@ -143,6 +143,15 @@ export async function sendUserMessageToLLMWithAccessToDb(systemMessage, userProm
     }
 
     const response = initialCompletion.choices[0].message;
+     console.log("Initial response:");
+console.dir(response, { depth: null });
+
+if (response.tool_calls) {
+    console.log("Tool calls:");
+    console.dir(response.tool_calls, { depth: null });
+} else {
+    console.log("No tool calls");
+}
 
     if (response.tool_calls) {
         const availableFunctions = { query_database: queryDb(db) };
